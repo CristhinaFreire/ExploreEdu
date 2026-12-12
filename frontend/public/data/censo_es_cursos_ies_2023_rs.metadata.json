@@ -1,0 +1,33 @@
+{
+  "name": "censo_es_cursos_ies_2023_rs",
+  "source": "Censo da Educação Superior 2023 — Inep",
+  "source_url": "https://download.inep.gov.br/microdados/microdados_censo_da_educacao_superior_2023.zip",
+  "period": 2023,
+  "geography": "Rio Grande do Sul",
+  "grain": "curso / IES / município de oferta / modalidade",
+  "rows": 52567,
+  "columns": [
+    "ano",
+    "municipio",
+    "cod_municipio",
+    "cod_ies",
+    "ies",
+    "curso",
+    "cod_curso",
+    "area_cine",
+    "grau",
+    "modalidade",
+    "rede",
+    "categoria_administrativa",
+    "ofertas",
+    "vagas",
+    "ingressantes",
+    "matriculas",
+    "concluintes"
+  ],
+  "quality_checks": [
+    "chave única por curso/IES/modalidade",
+    "curso e IES não nulos",
+    "somente UF RS"
+  ]
+}

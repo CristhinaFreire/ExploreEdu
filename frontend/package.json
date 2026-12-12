@@ -1,0 +1,8 @@
+{
+  "name": "exploreedu",
+  "private": true,
+  "type": "module",
+  "scripts": {"predev":"node prepare-engine.mjs","dev":"vite --host 127.0.0.1 --open","build":"node prepare-engine.mjs && tsc --noEmit && vite build && node check-build.mjs","preview":"vite preview"},
+  "dependencies": {"@duckdb/duckdb-wasm":"1.29.0","react":"18.3.1","react-dom":"18.3.1","recharts":"2.15.4"},
+  "devDependencies": {"@types/react":"18.3.23","@types/react-dom":"18.3.7","typescript":"5.8.3","vite":"6.3.6","tailwindcss":"3.4.17","postcss":"8.5.6","autoprefixer":"10.4.21"}
+}

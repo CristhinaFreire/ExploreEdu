@@ -1,0 +1,76 @@
+[
+  {
+    "name": "dim_municipio",
+    "rows": 12,
+    "columns": [
+      "city",
+      "name",
+      "lat",
+      "lon"
+    ]
+  },
+  {
+    "name": "dim_tempo",
+    "rows": 6,
+    "columns": [
+      "year"
+    ]
+  },
+  {
+    "name": "dim_area_formacao",
+    "rows": 4,
+    "columns": [
+      "area",
+      "label",
+      "sector"
+    ]
+  },
+  {
+    "name": "fat_demografia",
+    "rows": 72,
+    "columns": [
+      "city",
+      "year",
+      "population",
+      "youth",
+      "income"
+    ]
+  },
+  {
+    "name": "fat_educacao",
+    "rows": 288,
+    "columns": [
+      "city",
+      "year",
+      "area",
+      "seats",
+      "enroll",
+      "graduates",
+      "courses",
+      "institutions"
+    ]
+  },
+  {
+    "name": "fat_rais",
+    "rows": 288,
+    "columns": [
+      "city",
+      "year",
+      "area",
+      "jobs",
+      "wage"
+    ]
+  },
+  {
+    "name": "fat_caged",
+    "rows": 288,
+    "columns": [
+      "city",
+      "year",
+      "area",
+      "hires",
+      "exits",
+      "balance"
+    ]
+  }
+]

@@ -1,0 +1,11 @@
+.venv/
+node_modules/
+__pycache__/
+dist/
+frontend/public/engine/
+.deps/
+.npm-cache/
+.browser-test/
+work/
+microdados_censo_da_educacao_superior_2023/
+censo_2023.zip
