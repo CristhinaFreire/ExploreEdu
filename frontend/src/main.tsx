@@ -10,15 +10,15 @@ type Page = typeof pages[number];
 type DecisionType = 'Abertura de curso'|'Expansão territorial'|'Manutenção de portfólio'|'Atualização de curso';
 type Study = {id:string;title:string;decisionType:DecisionType;hypothesis:string;note:string;recommendation:string;filters:Filters;weights:Weights;rows:Row[]};
 type Weights = {audience:number;hiring:number;supply:number};
-type CensoRow = {curso:string;modalidade:string;ies?:string;ofertas:number;vagas:number;ingressantes:number;matriculas:number;concluintes:number};
+type CensoRow = {curso:string;modalidade:string;ies?:string;city?:number;name?:string;ofertas:number;vagas:number;ingressantes:number;matriculas:number;concluintes:number};
 type MapShape = {city:number;path:string;bbox:[number,number,number,number]};
 type CourseMeta = {curso:string;area_cine:string};
 const fallbackWeights:Weights = {audience:35,hiring:40,supply:25};
 const filterFieldsByPage:Record<Page,('year'|'city'|'area'|'course')[]> = {
- 'Visão geral':['year','city','area'],
- 'Mercado educacional':['year','city','area'],
- 'Cursos & IES':[],
- Demografia:['year','city'],
+ 'Visão geral':['year','city','area','course'],
+ 'Mercado educacional':['year','city','area','course'],
+ 'Cursos & IES':['year','city','area','course'],
+ Demografia:['year','city','area','course'],
  'Mercado de trabalho':['year','city','area','course'],
  Oportunidades:['year','city','area','course'],
  'Leitura assistida':['year','city','area','course'],
@@ -87,6 +87,10 @@ function CourseAnalysis({course,rows,iesRows,history,onNavigate}:{course:string;
  <section className="decision-bridge"><div><span>PRÓXIMO PASSO</span><strong>Confronte a oferta com a capacidade de absorção territorial.</strong><p>Use o recorte de curso como evidência de portfólio e o mercado de trabalho como sinal complementar.</p></div><div><button className="secondary-action" onClick={()=>onNavigate('Mercado de trabalho')}>Ver sinal de trabalho</button><button className="action" onClick={()=>onNavigate('Leitura assistida')}>Ler hipótese integrada</button></div></section>
  <section className="panel"><p className="section-kicker">IES COM MAIOR VOLUME NO RECORTE</p><h2>Instituições e modalidades</h2><div className="overflow-x-auto"><table><thead><tr><th>IES</th><th>Modalidade</th><th>Ofertas</th><th>Matrículas</th><th>Ingressantes</th><th>Concluintes</th></tr></thead><tbody>{iesRows.map((r,i)=><tr key={`${r.ies}-${r.modalidade}-${i}`}><th>{r.ies}</th><td>{r.modalidade}</td><td>{format(r.ofertas)}</td><td>{format(r.matriculas)}</td><td>{format(r.ingressantes)}</td><td>{format(r.concluintes)}</td></tr>)}</tbody></table></div></section></>;
 }
+function CourseSnapshot({course,rows,cityName}:{course:string;rows:CensoRow[];cityName:string}) {
+ const total=(key:'ofertas'|'vagas'|'ingressantes'|'matriculas'|'concluintes')=>rows.reduce((sum,row)=>sum+(Number(row[key])||0),0);
+ return <section className="panel course-snapshot"><div className="course-snapshot-copy"><p className="section-kicker">RECORTE OFICIAL DO CURSO · CENSO 2023</p><h2>{course}</h2><p>Oferta observada em <b>{cityName}</b>. Estes indicadores mudam com o curso e o município selecionados.</p></div><div className="course-snapshot-metrics">{([['ofertas','Ofertas'],['vagas','Vagas'],['ingressantes','Ingressantes'],['matriculas','Matrículas'],['concluintes','Concluintes']] as const).map(([key,label])=><div key={key}><span>{label}</span><strong>{format(total(key))}</strong></div>)}</div></section>;
+}
 function OpportunityPanel({rows,weights,onNavigate}:{rows:Row[];weights:Weights;onNavigate:(page:Page)=>void}) {
  const leader=rows[0]; const shortlist=rows.slice(0,6);
  if(!leader) return null;
@@ -125,6 +129,7 @@ function App() {
  const [years,setYears]=useState<number[]>([]);
  const [catalog,setCatalog]=useState<Catalog[]>([]);
  const [result,setResult]=useState<{key:string;rows:Row[]}>({key:'',rows:[]});
+ const [ready,setReady]=useState(false);
  const [error,setError]=useState('');
  const [baseline,setBaseline]=useState(0);
  const [comparison,setComparison]=useState<Row[]>([]);
@@ -151,22 +156,25 @@ function App() {
      setCities(await query('SELECT city,name FROM dim_municipio ORDER BY name'));
      setAreas(await query('SELECT area,label FROM dim_area_formacao ORDER BY label'));
      setYears((await query<{year:number}>('SELECT year FROM dim_tempo ORDER BY year DESC')).map(r=>r.year));
-     const courseRows=await query<CourseMeta>(`SELECT curso, any_value(area_cine) area_cine FROM censo_es_cursos_ies_2023_rs GROUP BY curso ORDER BY sum(matriculas) DESC LIMIT 100`);
+     const courseRows=await query<CourseMeta>(`SELECT curso, any_value(area_cine) area_cine FROM censo_es_cursos_ies_2023_rs GROUP BY curso ORDER BY sum(matriculas) DESC`);
      setCourseMeta(courseRows); setCensoCourses(courseRows.map(r=>r.curso)); setCourse(courseRows[0]?.curso??''); setFilters(current=>({...current,area:areaFromCine(courseRows[0]?.area_cine??'')}));
-     setCensoSummary(await query<CensoRow>(`SELECT curso, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs GROUP BY curso, modalidade ORDER BY matriculas DESC LIMIT 300`));
+     setCensoSummary(await query<CensoRow>(`SELECT curso, cod_municipio city, municipio name, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs GROUP BY curso, cod_municipio, municipio, modalidade`));
+     setCensoIes(await query<CensoRow>(`SELECT curso, cod_municipio city, ies, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs GROUP BY curso, cod_municipio, ies, modalidade`));
      const mapResponse=await fetch('/data/rs-municipios.svg.json'); if(!mapResponse.ok) throw Error('Malha municipal indisponível.'); setMapShapes(await mapResponse.json());
+     setReady(true);
    }).catch(e=>setError(String(e)));
  },[]);
- useEffect(()=>{ if(!course) return; query<CensoRow>(`SELECT ies, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? GROUP BY ies, modalidade ORDER BY matriculas DESC LIMIT 15`,course).then(setCensoIes).catch(e=>setError(String(e))); },[course]);
  const key=JSON.stringify(filters);
  useEffect(()=>{
+   if(!ready) return;
    let active=true;
-   Promise.all([query<Row>(analytics,filters.area,filters.year,filters.city,filters.city),
-     baseline?query<Row>(analytics,filters.area,filters.year,baseline,baseline):Promise.resolve([])])
-     .then(([rows,other])=>{if(active){setResult({key,rows});setComparison(other.filter(r=>r.year===filters.year));}})
-     .catch(e=>{if(active)setError(String(e));});
+   (async()=>{try {
+     const rows=await query<Row>(analytics,filters.area,filters.year,filters.city,filters.city);
+     const other=baseline?await query<Row>(analytics,filters.area,filters.year,baseline,baseline):[];
+     if(active){setResult({key,rows});setComparison(other.filter(r=>r.year===filters.year));}
+   } catch(e) {if(active)setError(String(e));}})();
    return ()=>{active=false;};
- },[key,baseline,filters]);
+ },[key,baseline,filters,ready]);
  const latest=result.key===key?result.rows.filter(r=>r.year===filters.year):[];
  const weightTotal=weights.audience+weights.hiring+weights.supply;
  const applyScore=(row:Row):Row=>({...row,score:weightTotal>0?Math.round(((row.audience*weights.audience+row.hiring*weights.hiring+row.supply*weights.supply)/weightTotal)*100)/100:0});
@@ -176,6 +184,9 @@ function App() {
  const selectedCourseMeta=courseMeta.find(item=>item.curso===course);
  const filteredCourseMeta=courseMeta.filter(item=>filters.area===0||areaFromCine(item.area_cine)===filters.area);
  const visibleCourseMeta=filteredCourseMeta.length?filteredCourseMeta:courseMeta;
+ const censoCourseRows=censoSummary.filter(row=>row.curso===course&&(!filters.city||row.city===filters.city));
+ const censoIesRows=censoIes.filter(row=>row.curso===course&&(!filters.city||row.city===filters.city)).sort((a,b)=>b.matriculas-a.matriculas).slice(0,15);
+ const censoLocation=filters.city?cities.find(city=>city.city===filters.city)?.name??'município selecionado':'Rio Grande do Sul';
  const activeFilterFields=filterFieldsByPage[page];
  const hasActiveWeight=weightTotal>0;
  const fields=metrics[page];
@@ -223,6 +234,7 @@ function App() {
     {activeFilterFields.includes('course')&&<label>Curso (Censo 2023)<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label>}
    </section>}
    {page!=='Catálogo'&&<p className="data-disclaimer">Território e trabalho: dados sintéticos para demonstração acadêmica · 2020–2025. Cursos & IES: recorte oficial do Censo da Educação Superior 2023 (Inep), Rio Grande do Sul.</p>}
+   {page!=='Catálogo'&&course&&<CourseSnapshot course={course} rows={censoCourseRows} cityName={censoLocation}/>}
    {page==='Demografia'&&<p className="context-note">O perfil demográfico é municipal e independe da área selecionada.</p>}
    {page==='Mercado de trabalho'&&<p className="context-note">Correspondência experimental: Tecnologia → TI, Saúde → serviços de saúde, Gestão → administração, Engenharias → indústria.</p>}
    {page==='Mercado educacional'&&<p className="context-note">Instituições por área representam presenças institucionais. Uma instituição pode participar de mais de uma área.</p>}
@@ -231,10 +243,10 @@ function App() {
    {page==='Mercado de trabalho'&&<LabourPanel rows={latest} course={course} cine={selectedCourseMeta?.area_cine??''} onNavigate={moveTo}/>} 
    {page==='Cursos & IES'&&<>
     <section className="panel course-filter"><div><p className="section-kicker">CENSO DA EDUCAÇÃO SUPERIOR 2023 · INEP</p><h2>Oferta, IES e modalidade por curso</h2><p>Recorte oficial do Rio Grande do Sul, no grão curso/IES/município de oferta/modalidade. A área limita a lista de cursos disponível.</p></div><div className="course-filter-controls"><label>Área de formação<select value={filters.area} onChange={e=>selectArea(+e.target.value)}><option value={0}>Todas</option>{areas.map(a=><option key={a.area} value={a.area}>{a.label}</option>)}</select></label><label>Curso de graduação<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label></div></section>
-    {course&&<CourseAnalysis course={course} rows={censoSummary.filter(r=>r.curso===course)} iesRows={censoIes} history={educationHistory} onNavigate={moveTo}/>} 
+    {course&&<CourseAnalysis course={course} rows={censoCourseRows} iesRows={censoIesRows} history={educationHistory} onNavigate={moveTo}/>} 
    </>}
    {page==='Leitura assistida'&&<section className="panel assisted-reading"><p className="section-kicker">LEITURA ASSISTIDA POR REGRAS EXPLÍCITAS</p><h2>Hipóteses para priorizar investigação, não uma recomendação automática</h2><p>Esta função não é IA generativa. Ela combina o recorte oficial do Censo com os indicadores sintéticos territoriais e mostra a regra aplicada, para que a análise seja revisável.</p>
-      <div className="assisted-grid"><article><span>OFERTA DO CURSO</span><strong>{course||'Carregando curso'}</strong><p>{course&&censoSummary.filter(r=>r.curso===course).reduce((n,r)=>n+r.matriculas,0).toLocaleString('pt-BR')} matrículas no RS em 2023. Compare a composição EaD/presencial antes de inferir demanda.</p></article><article><span>SINAL TERRITORIAL</span><strong>{leading?.name??'Sem recorte'}</strong><p>{leading?`Lidera o cenário sintético por público, contratação e baixa oferta, com score ${format(leading.score)}.`:'Ajuste o recorte territorial.'}</p></article><article><span>REGRA DE CAUTELA</span><strong>Empregabilidade é proxy</strong><p>O Censo não mede colocação de egressos. O indicador de trabalho é sinal setorial-territorial, não taxa de emprego do curso.</p></article></div>
+      <div className="assisted-grid"><article><span>OFERTA DO CURSO</span><strong>{course||'Carregando curso'}</strong><p>{course&&censoCourseRows.reduce((n,r)=>n+r.matriculas,0).toLocaleString('pt-BR')} matrículas em {censoLocation} no Censo 2023. Compare a composição EaD/presencial antes de inferir demanda.</p></article><article><span>SINAL TERRITORIAL</span><strong>{leading?.name??'Sem recorte'}</strong><p>{leading?`Lidera o cenário sintético por público, contratação e baixa oferta, com score ${format(leading.score)}.`:'Ajuste o recorte territorial.'}</p></article><article><span>REGRA DE CAUTELA</span><strong>Empregabilidade é proxy</strong><p>O Censo não mede colocação de egressos. O indicador de trabalho é sinal setorial-territorial, não taxa de emprego do curso.</p></article></div>
       <p className="formula-note">Regra: priorizar validação quando há base de matrículas no Censo e sinal territorial favorável; confirmar com captação interna, concorrência, preço e viabilidade acadêmica.</p></section>}
    {page==='Oportunidades'&&<section className="panel scenario-panel"><p className="section-kicker">SIMULADOR DE CENÁRIO</p><h2>Defina o que pesa para esta decisão</h2>
     <p>Os pesos não criam uma verdade automática: explicitam o critério de priorização e recalculam o ranking do recorte atual.</p>
