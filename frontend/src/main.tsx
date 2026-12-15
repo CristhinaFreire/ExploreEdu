@@ -14,6 +14,18 @@ type CensoRow = {curso:string;modalidade:string;ies?:string;ofertas:number;vagas
 type MapShape = {city:number;path:string;bbox:[number,number,number,number]};
 type CourseMeta = {curso:string;area_cine:string};
 const fallbackWeights:Weights = {audience:35,hiring:40,supply:25};
+const filterFieldsByPage:Record<Page,('year'|'city'|'area'|'course')[]> = {
+ 'Visão geral':['year','city','area'],
+ 'Mercado educacional':['year','city','area'],
+ 'Cursos & IES':[],
+ Demografia:['year','city'],
+ 'Mercado de trabalho':['year','city','area','course'],
+ Oportunidades:['year','city','area','course'],
+ 'Leitura assistida':['year','city','area','course'],
+ Comparador:['year','city','area','course'],
+ 'Meus estudos':['year','city','area','course'],
+ Catálogo:[],
+};
 const labels = {
  population:'População', youth:'Pessoas de 18 a 24 anos', income:'Renda mensal média (R$)', seats:'Vagas',
  enroll:'Matrículas', graduates:'Concluintes', courses:'Ofertas de cursos', institutions:'Presenças institucionais',
@@ -162,10 +174,24 @@ function App() {
  const ranked=[...weightedLatest].sort((a,b)=>b.score-a.score||a.name.localeCompare(b.name,'pt-BR'));
  const leading=ranked[0];
  const selectedCourseMeta=courseMeta.find(item=>item.curso===course);
+ const filteredCourseMeta=courseMeta.filter(item=>filters.area===0||areaFromCine(item.area_cine)===filters.area);
+ const visibleCourseMeta=filteredCourseMeta.length?filteredCourseMeta:courseMeta;
+ const activeFilterFields=filterFieldsByPage[page];
+ const hasActiveWeight=weightTotal>0;
  const fields=metrics[page];
  const study=studies.find(s=>s.id===selected);
  const savedWeights=study?.weights??fallbackWeights;
+ const selectArea=(area:number)=>{
+   const options=courseMeta.filter(item=>area===0||areaFromCine(item.area_cine)===area);
+   const nextCourse=options.some(item=>item.curso===course)?course:options[0]?.curso??course;
+   setFilters({...filters,area}); setCourse(nextCourse);
+ };
+ const selectCourse=(next:string)=>{
+   const meta=courseMeta.find(item=>item.curso===next);
+   setCourse(next); setFilters({...filters,area:areaFromCine(meta?.area_cine??'')});
+ };
  function save() {
+   if(!hasActiveWeight){setMessage('Defina pelo menos um critério com peso maior que 0% antes de salvar o estudo.');return;}
    const entry:Study={id:crypto.randomUUID(),title:title.trim(),decisionType,hypothesis,note,recommendation,filters:{...filters},weights:{...weights},rows:ranked};
    try {
      const next=[entry,...studies]; localStorage.setItem(storageKey,JSON.stringify(next));
@@ -190,13 +216,13 @@ function App() {
    <nav aria-label="Módulos">{pages.map(p=><button key={p} aria-current={p===page?'page':undefined} onClick={()=>setPage(p)}>{p}</button>)}</nav></aside>
    <main><header><div><h1>{page}</h1><p>Rio Grande do Sul · ambiente analítico</p></div><div className="analyst"><b>CF</b><span>Analista demonstrativo</span></div></header>
    {error&&<p role="alert" className="panel">{error}</p>}
-   <section className="filters panel course-aware-filters" aria-label="Filtros da análise">
-    <label>Ano<select value={filters.year} onChange={e=>setFilters({...filters,year:+e.target.value})}>{(years.length?years:[initial.year]).map(y=><option key={y}>{y}</option>)}</select></label>
-    <label>Município<select value={filters.city} onChange={e=>setFilters({...filters,city:+e.target.value})}><option value={0}>Todos do recorte</option>{cities.map(c=><option key={c.city} value={c.city}>{c.name}</option>)}</select></label>
-    <label>Área de formação<select value={filters.area} onChange={e=>setFilters({...filters,area:+e.target.value})}><option value={0}>Todas</option>{areas.map(a=><option key={a.area} value={a.area}>{a.label}</option>)}</select></label>
-    <label>Curso (Censo 2023)<select value={course} onChange={e=>{const next=e.target.value;setCourse(next);const meta=courseMeta.find(item=>item.curso===next);setFilters({...filters,area:areaFromCine(meta?.area_cine??'')});}}>{censoCourses.map(c=><option key={c}>{c}</option>)}</select></label>
-   </section>
-   <p className="data-disclaimer">Território e trabalho: dados sintéticos para demonstração acadêmica · 2020–2025. Cursos & IES: recorte oficial do Censo da Educação Superior 2023 (Inep), Rio Grande do Sul.</p>
+   {activeFilterFields.length>0&&<section className={`filters panel filter-count-${activeFilterFields.length}`} aria-label="Filtros da análise">
+    {activeFilterFields.includes('year')&&<label>Ano<select value={filters.year} onChange={e=>setFilters({...filters,year:+e.target.value})}>{(years.length?years:[initial.year]).map(y=><option key={y}>{y}</option>)}</select></label>}
+    {activeFilterFields.includes('city')&&<label>Município<select value={filters.city} onChange={e=>setFilters({...filters,city:+e.target.value})}><option value={0}>Todos do recorte</option>{cities.map(c=><option key={c.city} value={c.city}>{c.name}</option>)}</select></label>}
+    {activeFilterFields.includes('area')&&<label>Área de formação<select value={filters.area} onChange={e=>selectArea(+e.target.value)}><option value={0}>Todas</option>{areas.map(a=><option key={a.area} value={a.area}>{a.label}</option>)}</select></label>}
+    {activeFilterFields.includes('course')&&<label>Curso (Censo 2023)<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label>}
+   </section>}
+   {page!=='Catálogo'&&<p className="data-disclaimer">Território e trabalho: dados sintéticos para demonstração acadêmica · 2020–2025. Cursos & IES: recorte oficial do Censo da Educação Superior 2023 (Inep), Rio Grande do Sul.</p>}
    {page==='Demografia'&&<p className="context-note">O perfil demográfico é municipal e independe da área selecionada.</p>}
    {page==='Mercado de trabalho'&&<p className="context-note">Correspondência experimental: Tecnologia → TI, Saúde → serviços de saúde, Gestão → administração, Engenharias → indústria.</p>}
    {page==='Mercado educacional'&&<p className="context-note">Instituições por área representam presenças institucionais. Uma instituição pode participar de mais de uma área.</p>}
@@ -204,7 +230,7 @@ function App() {
    {page==='Mercado de trabalho'&&<section className="page-bridge"><span>2</span><div><b>Emprego setorial associado ao curso</b><p>O painel mostra onde o setor associado ao curso concentra vínculos e como evoluem admissões e desligamentos. Não identifica o emprego individual dos formados.</p></div><button className="secondary-action" onClick={()=>moveTo('Meus estudos')}>Registrar hipótese</button></section>}
    {page==='Mercado de trabalho'&&<LabourPanel rows={latest} course={course} cine={selectedCourseMeta?.area_cine??''} onNavigate={moveTo}/>} 
    {page==='Cursos & IES'&&<>
-    <section className="panel course-filter"><div><p className="section-kicker">CENSO DA EDUCAÇÃO SUPERIOR 2023 · INEP</p><h2>Oferta, IES e modalidade por curso</h2><p>Recorte oficial do Rio Grande do Sul, no grão curso/IES/município de oferta/modalidade. Selecione um curso para comparar presencial e EaD.</p></div><label>Curso de graduação<select value={course} onChange={e=>setCourse(e.target.value)}>{censoCourses.map(c=><option key={c}>{c}</option>)}</select></label></section>
+    <section className="panel course-filter"><div><p className="section-kicker">CENSO DA EDUCAÇÃO SUPERIOR 2023 · INEP</p><h2>Oferta, IES e modalidade por curso</h2><p>Recorte oficial do Rio Grande do Sul, no grão curso/IES/município de oferta/modalidade. A área limita a lista de cursos disponível.</p></div><div className="course-filter-controls"><label>Área de formação<select value={filters.area} onChange={e=>selectArea(+e.target.value)}><option value={0}>Todas</option>{areas.map(a=><option key={a.area} value={a.area}>{a.label}</option>)}</select></label><label>Curso de graduação<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label></div></section>
     {course&&<CourseAnalysis course={course} rows={censoSummary.filter(r=>r.curso===course)} iesRows={censoIes} history={educationHistory} onNavigate={moveTo}/>} 
    </>}
    {page==='Leitura assistida'&&<section className="panel assisted-reading"><p className="section-kicker">LEITURA ASSISTIDA POR REGRAS EXPLÍCITAS</p><h2>Hipóteses para priorizar investigação, não uma recomendação automática</h2><p>Esta função não é IA generativa. Ela combina o recorte oficial do Censo com os indicadores sintéticos territoriais e mostra a regra aplicada, para que a análise seja revisável.</p>
@@ -213,7 +239,8 @@ function App() {
    {page==='Oportunidades'&&<section className="panel scenario-panel"><p className="section-kicker">SIMULADOR DE CENÁRIO</p><h2>Defina o que pesa para esta decisão</h2>
     <p>Os pesos não criam uma verdade automática: explicitam o critério de priorização e recalculam o ranking do recorte atual.</p>
     <div className="weight-controls">{([['audience','Público jovem'],['hiring','Contratação formal'],['supply','Oferta relativamente baixa']] as [keyof Weights,string][]).map(([key,label])=><label key={key}>{label}<output>{weights[key]}%</output><input type="range" min="0" max="100" value={weights[key]} onChange={e=>setWeights({...weights,[key]:+e.target.value})}/></label>)}</div>
-    <p className="formula-note">Público jovem considera a proporção de 18 a 24 anos; contratação considera admissões por vínculo; oferta baixa compara vagas com o público elegível. O score é normalizado pelos pesos informados ({weightTotal}%).</p>
+    <p className="formula-note">Público jovem considera a proporção de 18 a 24 anos; contratação considera admissões por vínculo; oferta baixa compara vagas com o público elegível. O score é normalizado pelos pesos ativos ({weightTotal}%).</p>
+    {!hasActiveWeight&&<p className="validation-message" role="alert">Selecione pelo menos um critério acima de 0%. Sem peso ativo, não há score válido e o registro de estudo fica bloqueado.</p>}
     <p className="context-note">Use o ranking para priorizar hipóteses. Oferta baixa também pode refletir demanda insuficiente; valide com fontes internas, concorrência e viabilidade pedagógica.</p></section>}
    {page==='Oportunidades'&&<OpportunityPanel rows={ranked} weights={weights} onNavigate={moveTo}/>} 
    {page==='Comparador'&&<section className="panel comparison-selector"><p className="section-kicker">1. DEFINA O CONTRASTE</p><label>Município de referência<select value={baseline} onChange={e=>setBaseline(+e.target.value)}><option value={0}>Selecione</option>{cities.filter(c=>c.city!==filters.city).map(c=><option key={c.city} value={c.city}>{c.name}</option>)}</select></label>
@@ -236,7 +263,7 @@ function App() {
      <label>Hipótese a validar<input placeholder="Ex.: Há potencial para expandir a oferta de Tecnologia no município" value={hypothesis} onChange={e=>setHypothesis(e.target.value)}/></label>
      <label>Evidências e ressalvas<textarea placeholder="Quais sinais sustentam a análise? Há limitações de período, fonte ou comparabilidade?" value={note} onChange={e=>setNote(e.target.value)}/></label>
      <label>Recomendação para avaliação<input placeholder="Ex.: Validar demanda com dados internos antes de propor expansão" value={recommendation} onChange={e=>setRecommendation(e.target.value)}/></label>
-     <div className="study-actions"><button className="secondary-action" type="button" disabled={!leading} onClick={()=>leading&&setRecommendation(`Priorizar a validação da hipótese em ${leading.name}, que lidera o cenário atual com score ${format(leading.score)}. Antes de decidir, confirmar demanda interna, concorrência e viabilidade pedagógica.`)}>Sugerir próximo passo</button><button className="action" disabled={!title.trim()||!hypothesis.trim()||!latest.length} onClick={save}>Salvar recorte atual</button></div> <span role="status">{message}</span>
+     {!hasActiveWeight&&<p className="validation-message" role="alert">O estudo não pode ser salvo porque os três critérios de Oportunidades estão em 0%. Retorne ao simulador e ative pelo menos um peso.</p>}<div className="study-actions"><button className="secondary-action" type="button" disabled={!leading} onClick={()=>leading&&setRecommendation(`Priorizar a validação da hipótese em ${leading.name}, que lidera o cenário atual com score ${format(leading.score)}. Antes de decidir, confirmar demanda interna, concorrência e viabilidade pedagógica.`)}>Sugerir próximo passo</button><button className="action" disabled={!title.trim()||!hypothesis.trim()||!latest.length||!hasActiveWeight} onClick={save}>Salvar recorte atual</button></div> <span role="status">{message}</span>
      <label>Estudos salvos<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Selecione</option>{studies.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label></section>
      {study&&<article className="panel print-target study-result"><p className="section-kicker">SÍNTESE PARA DECISÃO</p><h2>{study.title}</h2><p><b>{study.decisionType??'Estudo exploratório'}</b> · Dados sintéticos · {study.filters.year} · {areas.find(a=>a.area===study.filters.area)?.label??'Todas as áreas'}</p><h3>Hipótese</h3><p>{study.hypothesis??'Não informada.'}</p><h3>Critérios simulados</h3><p>Público jovem: {savedWeights.audience}% · Contratação: {savedWeights.hiring}% · Oferta baixa: {savedWeights.supply}%.</p><h3>Evidências e ressalvas</h3><p className="whitespace-pre-wrap">{study.note||'Não informadas.'}</p><h3>Recomendação</h3><p className="recommendation">{study.recommendation||'A recomendação ainda deve ser registrada pelo analista.'}</p>
        <div className="buttons no-print"><button className="action" onClick={()=>exportStudy(study)}>Exportar CSV</button><button className="action" onClick={()=>window.print()}>Imprimir / PDF</button></div><Table rows={study.rows} fields={fields}/></article>}</>}
