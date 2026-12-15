@@ -15,10 +15,10 @@ type MapShape = {city:number;path:string;bbox:[number,number,number,number]};
 type CourseMeta = {curso:string;area_cine:string};
 const fallbackWeights:Weights = {audience:35,hiring:40,supply:25};
 const filterFieldsByPage:Record<Page,('year'|'city'|'area'|'course')[]> = {
- 'Visão geral':['year','city','area'],
- 'Mercado educacional':['year','city','area'],
- 'Cursos & IES':[],
- Demografia:['year','city'],
+ 'Visão geral':['year','city','area','course'],
+ 'Mercado educacional':['year','city','area','course'],
+ 'Cursos & IES':['year','city','area','course'],
+ Demografia:['year','city','area','course'],
  'Mercado de trabalho':['year','city','area','course'],
  Oportunidades:['year','city','area','course'],
  'Leitura assistida':['year','city','area','course'],
@@ -230,7 +230,7 @@ function App() {
    {page==='Mercado de trabalho'&&<section className="page-bridge"><span>2</span><div><b>Emprego setorial associado ao curso</b><p>O painel mostra onde o setor associado ao curso concentra vínculos e como evoluem admissões e desligamentos. Não identifica o emprego individual dos formados.</p></div><button className="secondary-action" onClick={()=>moveTo('Meus estudos')}>Registrar hipótese</button></section>}
    {page==='Mercado de trabalho'&&<LabourPanel rows={latest} course={course} cine={selectedCourseMeta?.area_cine??''} onNavigate={moveTo}/>} 
    {page==='Cursos & IES'&&<>
-    <section className="panel course-filter"><div><p className="section-kicker">CENSO DA EDUCAÇÃO SUPERIOR 2023 · INEP</p><h2>Oferta, IES e modalidade por curso</h2><p>Recorte oficial do Rio Grande do Sul, no grão curso/IES/município de oferta/modalidade. A área limita a lista de cursos disponível.</p></div><div className="course-filter-controls"><label>Área de formação<select value={filters.area} onChange={e=>selectArea(+e.target.value)}><option value={0}>Todas</option>{areas.map(a=><option key={a.area} value={a.area}>{a.label}</option>)}</select></label><label>Curso de graduação<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label></div></section>
+    <section className="panel course-filter"><div><p className="section-kicker">CENSO DA EDUCAÇÃO SUPERIOR 2023 · INEP</p><h2>Oferta, IES e modalidade por curso</h2><p>Recorte oficial do Rio Grande do Sul, no grão curso/IES/município de oferta/modalidade. A área selecionada no filtro superior limita a lista de cursos.</p></div><label>Curso de graduação<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label></section>
     {course&&<CourseAnalysis course={course} rows={censoSummary.filter(r=>r.curso===course)} iesRows={censoIes} history={educationHistory} onNavigate={moveTo}/>} 
    </>}
    {page==='Leitura assistida'&&<section className="panel assisted-reading"><p className="section-kicker">LEITURA ASSISTIDA POR REGRAS EXPLÍCITAS</p><h2>Hipóteses para priorizar investigação, não uma recomendação automática</h2><p>Esta função não é IA generativa. Ela combina o recorte oficial do Censo com os indicadores sintéticos territoriais e mostra a regra aplicada, para que a análise seja revisável.</p>
