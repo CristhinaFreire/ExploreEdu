@@ -87,6 +87,11 @@ function CourseAnalysis({course,rows,iesRows,history,location,onNavigate}:{cours
  <section className="decision-bridge"><div><span>PRÓXIMO PASSO</span><strong>Confronte a oferta com a capacidade de absorção territorial.</strong><p>Use o recorte de curso como evidência de portfólio e o mercado de trabalho como sinal complementar.</p></div><div><button className="secondary-action" onClick={()=>onNavigate('Mercado de trabalho')}>Ver sinal de trabalho</button><button className="action" onClick={()=>onNavigate('Leitura assistida')}>Ler hipótese integrada</button></div></section>
  <section className="panel"><p className="section-kicker">IES COM MAIOR VOLUME NO RECORTE · {location}</p><h2>Instituições e modalidades</h2><div className="overflow-x-auto"><table><thead><tr><th>IES</th><th>Modalidade</th><th>Ofertas</th><th>Matrículas</th><th>Ingressantes</th><th>Concluintes</th></tr></thead><tbody>{iesRows.map((r,i)=><tr key={`${r.ies}-${r.modalidade}-${i}`}><th>{r.ies}</th><td>{r.modalidade}</td><td>{format(r.ofertas)}</td><td>{format(r.matriculas)}</td><td>{format(r.ingressantes)}</td><td>{format(r.concluintes)}</td></tr>)}</tbody></table></div></section></>;
 }
+function CourseSnapshot({course,rows,location}:{course:string;rows:CensoRow[];location:string}) {
+ const total=(key:keyof CensoRow)=>rows.reduce((sum,row)=>sum+(Number(row[key])||0),0);
+ const indicators=[['Ofertas',total('ofertas')],['Vagas',total('vagas')],['Ingressantes',total('ingressantes')],['Matrículas',total('matriculas')],['Concluintes',total('concluintes')]];
+ return <section className="panel course-snapshot"><div><p className="section-kicker">RECORTE OFICIAL DO CURSO · CENSO 2023</p><h2>{course}</h2><p>Oferta observada em <b>{location}</b>. Estes indicadores reagem ao curso e ao município selecionados.</p></div><div className="course-snapshot-metrics">{indicators.map(([label,value])=><div key={label}><span>{label}</span><strong>{format(Number(value))}</strong></div>)}</div></section>;
+}
 function OpportunityPanel({rows,weights,onNavigate}:{rows:Row[];weights:Weights;onNavigate:(page:Page)=>void}) {
  const leader=rows[0]; const shortlist=rows.slice(0,6);
  if(!leader) return null;
@@ -228,6 +233,7 @@ function App() {
     {activeFilterFields.includes('course')&&<label>Curso (Censo 2023)<select value={course} onChange={e=>selectCourse(e.target.value)}>{visibleCourseMeta.map(item=><option key={item.curso}>{item.curso}</option>)}</select></label>}
    </section>}
    {page!=='Catálogo'&&<p className="data-disclaimer">Recorte ativo: {filters.year} · {selectedCityName??'Todos os municípios'} · {areas.find(a=>a.area===filters.area)?.label??'Todas as áreas'} · {course||'Carregando curso'}. Território e trabalho: dados sintéticos 2020–2025. Censo: {censoMatriculas.toLocaleString('pt-BR')} matrículas de {course||'curso selecionado'} em {censoLocation}, no retrato oficial de 2023.</p>}
+   {page!=='Catálogo'&&course&&<CourseSnapshot course={course} rows={censoSummary} location={censoLocation}/>} 
    {page==='Demografia'&&<p className="context-note">O perfil demográfico é municipal e independe da área selecionada.</p>}
    {page==='Mercado de trabalho'&&<p className="context-note">Correspondência experimental: Tecnologia → TI, Saúde → serviços de saúde, Gestão → administração, Engenharias → indústria.</p>}
    {page==='Mercado educacional'&&<p className="context-note">Instituições por área representam presenças institucionais. Uma instituição pode participar de mais de uma área.</p>}
