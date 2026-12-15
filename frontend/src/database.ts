@@ -16,10 +16,6 @@ async function connect() {
 }
 export type Catalog = {name:string;rows:number;columns:string[]};
 let opening: ReturnType<typeof initialize> | undefined;
-// DuckDB-Wasm exposes one asynchronous connection to the UI.  Preparing two
-// statements at the same time can corrupt the worker state ("_setThrew is not
-// defined"). Keep every UI query in one small queue instead.
-let queryQueue: Promise<void> = Promise.resolve();
 export function database() {
   return opening ??= initialize();
 }
@@ -41,21 +37,17 @@ async function initialize() {
   return {connection,catalog};
 }
 export async function query<T>(sql:string, ...args:(number|string)[]):Promise<T[]> {
-  const run = queryQueue.then(async()=>{
-    const {connection} = await database();
-    const stmt = await connection.prepare(sql);
-    try {
-      return (await stmt.query(...args)).toArray().map(row=>
-        Object.fromEntries(Object.entries(row.toJSON()).map(([k,v])=>{
-          // DuckDB/Arrow can expose aggregates as bigint, decimal-like values or numeric strings.
-          // Normalize them once at the data boundary so tables, scores and charts use the same value.
-          if (typeof v==='bigint') return [k,Number(v)];
-          if (typeof v==='string' && v.trim()!=='' && Number.isFinite(Number(v))) return [k,Number(v)];
-          const primitive = v!=null && typeof v==='object' ? Number(v) : NaN;
-          return [k,Number.isFinite(primitive)?primitive:v];
-        })) as T);
-    } finally { await stmt.close(); }
-  });
-  queryQueue = run.then(()=>undefined,()=>undefined);
-  return run;
+  const {connection} = await database();
+  const stmt = await connection.prepare(sql);
+  try {
+    return (await stmt.query(...args)).toArray().map(row=>
+      Object.fromEntries(Object.entries(row.toJSON()).map(([k,v])=>{
+        // DuckDB/Arrow can expose aggregates as bigint, decimal-like values or numeric strings.
+        // Normalize them once at the data boundary so tables, scores and charts use the same value.
+        if (typeof v==='bigint') return [k,Number(v)];
+        if (typeof v==='string' && v.trim()!=='' && Number.isFinite(Number(v))) return [k,Number(v)];
+        const primitive = v!=null && typeof v==='object' ? Number(v) : NaN;
+        return [k,Number.isFinite(primitive)?primitive:v];
+      })) as T);
+  } finally { await stmt.close(); }
 }
