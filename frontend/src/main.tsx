@@ -5,7 +5,7 @@ import {database,query,type Catalog} from './database';
 import {analytics,type Filters,type Row} from './queries';
 import './style.css';
 
-const pages = ['Visão geral','Mercado educacional','Cursos & IES','Demografia','Mercado de trabalho','Oportunidades','Leitura assistida','Comparador','Meus estudos','Catálogo'] as const;
+const pages = ['Visão geral','Mercado educacional','Cursos & IES','Demografia','Mercado de trabalho','Oportunidades','Leitura assistida','Comparador','Dados internos','Meus estudos','Catálogo'] as const;
 type Page = typeof pages[number];
 type DecisionType = 'Abertura de curso'|'Expansão territorial'|'Manutenção de portfólio'|'Atualização de curso';
 type Study = {id:string;title:string;decisionType:DecisionType;hypothesis:string;note:string;recommendation:string;filters:Filters;weights:Weights;rows:Row[]};
@@ -13,6 +13,7 @@ type Weights = {audience:number;hiring:number;supply:number};
 type CensoRow = {curso:string;modalidade:string;ies?:string;ofertas:number;vagas:number;ingressantes:number;matriculas:number;concluintes:number};
 type MapShape = {city:number;path:string;bbox:[number,number,number,number]};
 type CourseMeta = {curso:string;area_cine:string};
+type InternalRow = {municipio:string;curso:string;periodo:string;interessados:number;inscritos:number;matriculados:number};
 type DictionaryMeta = {kind:'Dimensão'|'Fato';grain:string;source:string;purpose:string;rule?:string};
 const fallbackWeights:Weights = {audience:35,hiring:40,supply:25};
 const filterFieldsByPage:Record<Page,('year'|'city'|'area'|'course')[]> = {
@@ -24,6 +25,7 @@ const filterFieldsByPage:Record<Page,('year'|'city'|'area'|'course')[]> = {
  Oportunidades:['year','city','area','course'],
  'Leitura assistida':['year','city','area','course'],
  Comparador:['year','city','area','course'],
+ 'Dados internos':['year','city','area','course'],
  'Meus estudos':['year','city','area','course'],
  Catálogo:[],
 };
@@ -44,11 +46,32 @@ const metrics: Record<Page,Metric[]> = {
  Oportunidades:['score','audience','hiring','supply'],
  'Leitura assistida':[],
  Comparador:['population','youth','seats','jobs','balance','score'],
+ 'Dados internos':[],
  'Meus estudos':['population','enroll','jobs','balance','score'], Catálogo:[],
 };
 const format = (n:number) => Number.isFinite(n)?n.toLocaleString('pt-BR',{maximumFractionDigits:2}):'—';
 const initial = {year:2025,city:0,area:0};
 const storageKey = 'exploreedu-studies-v1';
+const internalRequired=['municipio','curso','periodo','interessados','inscritos','matriculados'] as const;
+const internalDemo:InternalRow[]=[
+ {municipio:'Porto Alegre',curso:'Administração',periodo:'2025.1',interessados:840,inscritos:396,matriculados:118},
+ {municipio:'Caxias do Sul',curso:'Administração',periodo:'2025.1',interessados:412,inscritos:196,matriculados:64},
+ {municipio:'Pelotas',curso:'Administração',periodo:'2025.1',interessados:287,inscritos:131,matriculados:42},
+ {municipio:'Porto Alegre',curso:'Engenharia Civil',periodo:'2025.1',interessados:502,inscritos:236,matriculados:71},
+ {municipio:'Caxias do Sul',curso:'Engenharia Civil',periodo:'2025.1',interessados:264,inscritos:122,matriculados:38}
+];
+const normalizeText=(value:string)=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase('pt-BR');
+function parseInternalCsv(text:string):{rows:InternalRow[];errors:string[]} {
+ const lines=text.replace(/^\uFEFF/,'').split(/\r?\n/).filter(line=>line.trim());
+ if(lines.length<2) return {rows:[],errors:['O arquivo precisa ter cabeçalho e pelo menos uma linha de dados.']};
+ const delimiter=lines[0].includes(';')?';':',';
+ const headers=lines[0].split(delimiter).map(value=>normalizeText(value));
+ const missing=internalRequired.filter(field=>!headers.includes(field));
+ if(missing.length) return {rows:[],errors:[`Campos obrigatórios ausentes: ${missing.join(', ')}.`]};
+ const index=Object.fromEntries(headers.map((header,position)=>[header,position])); const errors:string[]=[]; const rows:InternalRow[]=[];
+ lines.slice(1).forEach((line,offset)=>{const values=line.split(delimiter).map(value=>value.trim()); const get=(field:string)=>values[index[field]]??''; const raw=[get('interessados'),get('inscritos'),get('matriculados')].map(value=>Number(value.replace(',','.'))); if([get('municipio'),get('curso'),get('periodo')].some(value=>!value)||raw.some(value=>!Number.isFinite(value)||value<0)){errors.push(`Linha ${offset+2}: preencha textos e números não negativos.`);return;} rows.push({municipio:get('municipio'),curso:get('curso'),periodo:get('periodo'),interessados:raw[0],inscritos:raw[1],matriculados:raw[2]});});
+ return {rows,errors};
+}
 const tableDictionary:Record<string,DictionaryMeta>={
  dim_municipio:{kind:'Dimensão',grain:'1 linha por município',source:'Referência geográfica do recorte',purpose:'Identifica municípios e posições usadas na navegação do mapa.'},
  dim_tempo:{kind:'Dimensão',grain:'1 linha por ano',source:'Calendário sintético 2020–2025',purpose:'Define os períodos disponíveis para a análise territorial.'},
@@ -148,6 +171,16 @@ function ComparisonPanel({subject,reference,course,onNavigate}:{subject?:Row;ref
  ];
  return <><section className="comparison-hero"><div><p className="section-kicker">LEITURA COMPARATIVA DO RECORTE</p><h2>{subject.name} versus {reference.name}</h2><p>Para <b>{course||'o curso selecionado'}</b>, {scoreDelta===0?'os municípios têm o mesmo score composto.':<><b>{scoreDelta>0?subject.name:reference.name}</b> apresenta score composto {format(Math.abs(scoreDelta))} ponto{Math.abs(scoreDelta)===1?'':'s'} acima.</>} O resultado organiza a investigação; não demonstra demanda nem empregabilidade do curso.</p></div><div className="comparison-score"><span>Diferença de score</span><strong className={scoreDelta>=0?'positive':'negative'}>{scoreDelta>=0?'+':''}{format(scoreDelta)}</strong><small>{subject.name} em relação a {reference.name}</small></div></section><section className="comparison-metrics"><article><span>VAGAS POR MIL JOVENS</span><strong>{format(seatsPerYouth(subject))}</strong><small>{subject.name} · referência: {format(seatsPerYouth(reference))}</small></article><article><span>VÍNCULOS FORMAIS</span><strong>{format(subject.jobs)}</strong><small>{jobsDelta>=0?'+':''}{format(jobsDelta)} em relação à referência</small></article><article><span>SALDO FORMAL</span><strong className={subject.balance>=0?'positive':'negative'}>{subject.balance>=0?'+':''}{format(subject.balance)}</strong><small>{reference.name}: {reference.balance>=0?'+':''}{format(reference.balance)}</small></article><article><span>CRITÉRIOS EM VANTAGEM</span><strong>{primaryWins.length}/3</strong><small>{primaryWins.length?primaryWins.join(' · '):'Nenhum sinal normalizado supera a referência'}</small></article></section><section className="comparison-layout"><article className="panel comparison-chart"><p className="section-kicker">O QUE FORMA O CONTRASTE</p><h2>Sinais normalizados, mesma escala</h2><p className="context-note">Os sinais seguem os pesos definidos em Oportunidades. Eles são comparáveis entre si; os valores absolutos estão nos indicadores acima e na tabela.</p><ResponsiveContainer width="100%" height={270}><BarChart data={signals} layout="vertical" margin={{left:10,right:16}}><CartesianGrid strokeDasharray="3 3" horizontal={false}/><XAxis type="number" domain={[0,100]}/><YAxis type="category" dataKey="name" width={150} tick={{fontSize:11}}/><Tooltip formatter={(value:number)=>format(value)}/><Legend/><Bar dataKey="selecionado" name={subject.name} fill="#167b77" radius={[0,5,5,0]}/><Bar dataKey="referencia" name={reference.name} fill="#ec8838" radius={[0,5,5,0]}/></BarChart></ResponsiveContainer></article><article className="panel comparison-next"><p className="section-kicker">PRÓXIMA PERGUNTA</p><h2>O que validar antes de decidir?</h2><p>{primaryWins.length>=2?`${subject.name} supera ${reference.name} em ${primaryWins.length} dos três sinais. Verifique se a vantagem permanece quando a oferta do curso e os concorrentes locais entram na análise.`:`${reference.name} mantém melhor desempenho em mais sinais normalizados. Investigue se ${subject.name} tem uma oportunidade específica que não aparece no score agregado.`}</p><div className="comparison-callout"><b>Leitura responsável</b><span>O saldo e os vínculos refletem um proxy setorial-territorial; não são uma taxa de emprego de formados em {course||'um curso'}.</span></div><button className="secondary-action" onClick={()=>onNavigate('Mercado educacional')}>Ver oferta do curso</button><button className="action" onClick={()=>onNavigate('Mercado de trabalho')}>Ver sinal de trabalho</button></article></section></>;
 }
+function InternalDataPanel({rows,errors,label,course,cityName,external,onFile,onDemo,onTemplate,onClear}:{rows:InternalRow[];errors:string[];label:string;course:string;cityName:string;external:Row[];onFile:(file?:File)=>void;onDemo:()=>void;onTemplate:()=>void;onClear:()=>void}) {
+ const current=rows.filter(row=>normalizeText(row.curso)===normalizeText(course)&&(!cityName||normalizeText(row.municipio)===normalizeText(cityName)));
+ const totals=current.reduce((sum,row)=>({interessados:sum.interessados+row.interessados,inscritos:sum.inscritos+row.inscritos,matriculados:sum.matriculados+row.matriculados}),{interessados:0,inscritos:0,matriculados:0});
+ const conversion=totals.interessados?totals.matriculados/totals.interessados*100:0; const externalEnroll=external.reduce((sum,row)=>sum+row.enroll,0); const externalYouth=external.reduce((sum,row)=>sum+row.youth,0);
+ const byCity=current.reduce<Record<string,InternalRow[]>>((groups,row)=>({...groups,[row.municipio]:[...(groups[row.municipio]??[]),row]}),{});
+ const cityRows=Object.entries(byCity).map(([municipio,items])=>{const internal=items.reduce((sum,row)=>sum+row.matriculados,0);const externalRow=external.find(row=>normalizeText(row.name)===normalizeText(municipio));return {municipio,interno:internal,externo:externalRow?.enroll??0,interessados:items.reduce((sum,row)=>sum+row.interessados,0)};});
+ return <><section className="panel internal-hero"><div><p className="section-kicker">INTEGRAÇÃO LOCAL E PRIVADA</p><h2>Confronte sinais internos com o recorte externo</h2><p>Importe um CSV do funil institucional. O arquivo é processado somente neste navegador e não é enviado ao ExploreEdu nem ao Cloudflare.</p></div><div className="internal-actions"><label className="action file-action">Importar CSV<input type="file" accept=".csv,text/csv" onChange={event=>onFile(event.target.files?.[0])}/></label><button className="secondary-action" onClick={onDemo}>Carregar demonstração</button><button className="secondary-action" onClick={onTemplate}>Baixar modelo CSV</button>{rows.length>0&&<button className="danger-action" onClick={onClear}>Limpar dados locais</button>}</div></section>
+ <section className="panel import-spec"><p className="section-kicker">FORMATO MÍNIMO</p><h2>Uma linha por município, curso e período</h2><p>CSV separado por vírgula ou ponto e vírgula. Campos obrigatórios: <code>municipio</code>, <code>curso</code>, <code>periodo</code>, <code>interessados</code>, <code>inscritos</code> e <code>matriculados</code>.</p><p className="formula-note">Exemplo: <code>Porto Alegre;Administração;2025.1;840;396;118</code>. Os números devem ser iguais ou maiores que zero.</p>{label&&<p className="import-status">Arquivo ativo: <b>{label}</b> · {rows.length} linhas válidas.</p>}{errors.length>0&&<ul className="import-errors">{errors.slice(0,5).map(error=><li key={error}>{error}</li>)}</ul>}</section>
+ {rows.length===0?<section className="panel internal-empty"><p className="section-kicker">AGUARDANDO DADOS</p><h2>Use a demonstração para testar o fluxo</h2><p>Ela inclui registros fictícios de captação para Administração e Engenharia Civil. Depois, substitua pelo CSV interno no mesmo formato.</p></section>:<><section className="internal-metrics"><article><span>Interessados internos</span><strong>{format(totals.interessados)}</strong><small>curso e município selecionados</small></article><article><span>Inscritos internos</span><strong>{format(totals.inscritos)}</strong><small>funil informado</small></article><article><span>Matrículas internas</span><strong>{format(totals.matriculados)}</strong><small>conversão: {format(conversion)}%</small></article><article><span>Matrículas externas</span><strong>{format(externalEnroll)}</strong><small>indicador sintético por área no recorte</small></article><article><span>Público jovem externo</span><strong>{format(externalYouth)}</strong><small>base potencial do recorte</small></article></section><section className="panel chart-panel"><div className="chart-heading"><div><p className="section-kicker">CONFRONTO POR MUNICÍPIO</p><h2>Captação interna × matrículas externas</h2></div><p>As matrículas externas são um sinal agregado por área; não são equivalentes à matrícula interna de um curso. Compare tendências, não totais como se tivessem a mesma definição.</p></div><ResponsiveContainer width="100%" height={300}><BarChart data={cityRows}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="municipio" tick={{fontSize:11}}/><YAxis/><Tooltip formatter={(value:number)=>format(value)}/><Legend/><Bar dataKey="interno" name="Matrículas internas" fill="#167b77" radius={[5,5,0,0]}/><Bar dataKey="externo" name="Matrículas externas (área)" fill="#ec8838" radius={[5,5,0,0]}/></BarChart></ResponsiveContainer></section><section className="panel"><p className="section-kicker">LINHAS IMPORTADAS NO RECORTE</p><h2>Base para conferência</h2><div className="overflow-x-auto"><table><thead><tr><th>Município</th><th>Período</th><th>Interessados</th><th>Inscritos</th><th>Matrículas</th><th>Conversão</th></tr></thead><tbody>{current.map((row,index)=><tr key={`${row.municipio}-${row.periodo}-${index}`}><th>{row.municipio}</th><td>{row.periodo}</td><td>{format(row.interessados)}</td><td>{format(row.inscritos)}</td><td>{format(row.matriculados)}</td><td>{format(row.interessados?row.matriculados/row.interessados*100:0)}%</td></tr>)}</tbody></table></div></section></>}</>;
+}
 function App() {
  const [page,setPage]=useState<Page>(pages[0]);
  const [filters,setFilters]=useState<Filters>(initial);
@@ -168,6 +201,9 @@ function App() {
  const [selected,setSelected]=useState<string|null>(null);
  const [editingId,setEditingId]=useState<string|null>(null);
  const [message,setMessage]=useState('');
+ const [internalRows,setInternalRows]=useState<InternalRow[]>([]);
+ const [internalErrors,setInternalErrors]=useState<string[]>([]);
+ const [internalLabel,setInternalLabel]=useState('');
  const [censoSummary,setCensoSummary]=useState<CensoRow[]>([]);
  const [censoCourses,setCensoCourses]=useState<string[]>([]);
  const [courseMeta,setCourseMeta]=useState<CourseMeta[]>([]);
@@ -223,6 +259,13 @@ function App() {
    const meta=courseMeta.find(item=>item.curso===next);
    setCourse(next); setFilters({...filters,area:areaFromCine(meta?.area_cine??'')});
  };
+ function importInternalFile(file?:File) {
+   if(!file) return;
+   file.text().then(text=>{const parsed=parseInternalCsv(text);setInternalRows(parsed.rows);setInternalErrors(parsed.errors);setInternalLabel(file.name);}).catch(()=>{setInternalRows([]);setInternalErrors(['Não foi possível ler o arquivo selecionado.']);setInternalLabel(file.name);});
+ }
+ function loadInternalDemo(){setInternalRows(internalDemo);setInternalErrors([]);setInternalLabel('demonstração interna (dados fictícios)');}
+ function downloadInternalTemplate(){const content='municipio;curso;periodo;interessados;inscritos;matriculados\nPorto Alegre;Administração;2025.1;840;396;118\n';const url=URL.createObjectURL(new Blob(['\uFEFF',content],{type:'text/csv;charset=utf-8'}));const link=document.createElement('a');link.href=url;link.download='modelo-dados-internos-exploreedu.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+ function clearInternalData(){setInternalRows([]);setInternalErrors([]);setInternalLabel('');}
  function save() {
    if(!hasActiveWeight){setMessage('Defina pelo menos um critério com peso maior que 0% antes de salvar o estudo.');return;}
    if(!isStudyComplete){setMessage('Preencha todos os campos obrigatórios antes de salvar o estudo.');return;}
@@ -308,6 +351,7 @@ function App() {
      <section className="panel dictionary-registry"><p className="section-kicker">INVENTÁRIO DE TABELAS</p><h2>Estrutura e finalidade</h2><div className="overflow-x-auto"><table><thead><tr><th>Tabela</th><th>Tipo</th><th>Granularidade</th><th>Registros</th><th>Origem</th></tr></thead><tbody>{catalog.map(c=>{const meta=tableDictionary[c.name];return <tr key={c.name}><th>{c.name}</th><td><span className={`table-kind ${meta?.kind==='Fato'?'fact':'dimension'}`}>{meta?.kind??'Referência'}</span></td><td>{meta?.grain??'Não documentada'}</td><td>{c.rows.toLocaleString('pt-BR')}</td><td>{meta?.source??'Catálogo local'}</td></tr>})}<tr><th>censo_es_cursos_ies_2023_rs</th><td><span className="table-kind external">Referência externa</span></td><td>Curso × IES × município de oferta × modalidade</td><td>Recorte carregado no navegador</td><td>Censo da Educação Superior 2023 · Inep · RS</td></tr></tbody></table></div></section>
      {catalog.map(c=>{const meta=tableDictionary[c.name];return <details className="panel dictionary-table" key={c.name} open><summary><div><p className="section-kicker">{meta?.kind??'TABELA'}</p><h2>{c.name}</h2><p>{meta?.purpose??'Tabela disponível no modelo analítico.'}</p></div><span>{c.rows.toLocaleString('pt-BR')} registros · {c.columns.length} colunas</span></summary><div className="dictionary-details"><p><b>Granularidade:</b> {meta?.grain??'Não documentada'} · <b>Origem:</b> {meta?.source??'Catálogo local'}</p>{meta?.rule&&<p className="dictionary-rule"><b>Regra de negócio:</b> {meta.rule}</p>}<div className="overflow-x-auto"><table><thead><tr><th>Campo</th><th>Tipo</th><th>Descrição</th></tr></thead><tbody>{c.columns.map(column=>{const field=fieldDictionary[column];return <tr key={column}><th>{column}</th><td>{field?.type??'Não informado'}</td><td>{field?.description??'Campo disponível na fonte.'}</td></tr>})}</tbody></table></div></div></details>})}
      <section className="panel censo-dictionary"><p className="section-kicker">REFERÊNCIA OFICIAL COMPLEMENTAR</p><h2>censo_es_cursos_ies_2023_rs</h2><p><b>Granularidade:</b> curso × IES × município de oferta × modalidade. A tabela sustenta “Cursos & IES” e o filtro de curso; seus indicadores são de 2023 e não devem ser interpretados como série histórica.</p><div className="dictionary-columns"><span><b>Identificação</b> curso, area_cine, cod_municipio, municipio, ies, modalidade</span><span><b>Indicadores</b> ofertas, vagas, ingressantes, matriculas, concluintes</span></div><p className="dictionary-rule"><b>Fonte:</b> Censo da Educação Superior 2023 · Inep · recorte Rio Grande do Sul.</p></section></>}
+   {page==='Dados internos'&&<InternalDataPanel rows={internalRows} errors={internalErrors} label={internalLabel} course={course} cityName={filters.city?cities.find(item=>item.city===filters.city)?.name??'':''} external={latest} onFile={importInternalFile} onDemo={loadInternalDemo} onTemplate={downloadInternalTemplate} onClear={clearInternalData}/>}
    {page==='Meus estudos'&&<><section className="panel no-print study-form"><p className="section-kicker">DECISÃO RASTREÁVEL</p><h2>{editingId?'Editar análise':'Registrar análise'}</h2><p>Documente o recorte, a hipótese, os critérios e a recomendação. O estudo permanece neste navegador.</p><p className="required-note">Campos com <b>*</b> são obrigatórios.</p><label>Tipo de decisão *<select required value={decisionType} onChange={e=>setDecisionType(e.target.value as DecisionType)}>{(['Abertura de curso','Expansão territorial','Manutenção de portfólio','Atualização de curso'] as DecisionType[]).map(t=><option key={t}>{t}</option>)}</select></label><label>Título do estudo *<input required placeholder="Ex.: Potencial de Tecnologia em Caxias do Sul" value={title} onChange={e=>setTitle(e.target.value)}/></label>
      <label>Hipótese a validar *<input required placeholder="Ex.: Há potencial para expandir a oferta de Tecnologia no município" value={hypothesis} onChange={e=>setHypothesis(e.target.value)}/></label>
      <label>Evidências e ressalvas *<textarea required placeholder="Quais sinais sustentam a análise? Há limitações de período, fonte ou comparabilidade?" value={note} onChange={e=>setNote(e.target.value)}/></label>
