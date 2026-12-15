@@ -167,11 +167,13 @@ function App() {
      const mapResponse=await fetch('/data/rs-municipios.svg.json'); if(!mapResponse.ok) throw Error('Malha municipal indisponível.'); setMapShapes(await mapResponse.json());
    }).catch(e=>setError(String(e)));
  },[]);
- useEffect(()=>{ if(!course) return; Promise.all([
-   query<CensoRow>(`SELECT curso, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY curso, modalidade ORDER BY matriculas DESC`,course,filters.city,filters.city),
-   query<CensoRow>(`SELECT ies, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY ies, modalidade ORDER BY matriculas DESC LIMIT 15`,course,filters.city,filters.city),
-   query<CensoTerritoryRow>(`SELECT cod_municipio city, municipio name, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY cod_municipio, municipio ORDER BY matriculas DESC`,course,filters.city,filters.city)
- ]).then(([summary,ies,territory])=>{setCensoSummary(summary);setCensoIes(ies);setCensoTerritory(territory);}).catch(e=>setError(String(e))); },[course,filters.city]);
+ useEffect(()=>{ if(!course) return; let active=true; setCensoSummary([]); setCensoIes([]); setCensoTerritory([]);
+   (async()=>{try {
+     const summary=await query<CensoRow>(`SELECT curso, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY curso, modalidade ORDER BY matriculas DESC`,course,filters.city,filters.city);
+     const ies=await query<CensoRow>(`SELECT ies, modalidade, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY ies, modalidade ORDER BY matriculas DESC LIMIT 15`,course,filters.city,filters.city);
+     const territory=await query<CensoTerritoryRow>(`SELECT cod_municipio city, municipio name, sum(ofertas) ofertas, sum(vagas) vagas, sum(ingressantes) ingressantes, sum(matriculas) matriculas, sum(concluintes) concluintes FROM censo_es_cursos_ies_2023_rs WHERE curso=? AND (?=0 OR cod_municipio=?) GROUP BY cod_municipio, municipio ORDER BY matriculas DESC`,course,filters.city,filters.city);
+     if(active){setCensoSummary(summary);setCensoIes(ies);setCensoTerritory(territory);}
+   } catch(e) {if(active) setError(String(e));}})(); return ()=>{active=false;}; },[course,filters.city]);
  const key=JSON.stringify(filters);
  useEffect(()=>{
    let active=true;
