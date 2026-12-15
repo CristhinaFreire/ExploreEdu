@@ -140,6 +140,7 @@ function App() {
  const [hypothesis,setHypothesis]=useState('');
  const [weights,setWeights]=useState<Weights>(fallbackWeights);
  const [selected,setSelected]=useState<string|null>(null);
+ const [editingId,setEditingId]=useState<string|null>(null);
  const [message,setMessage]=useState('');
  const [censoSummary,setCensoSummary]=useState<CensoRow[]>([]);
  const [censoCourses,setCensoCourses]=useState<string[]>([]);
@@ -189,6 +190,7 @@ function App() {
  const censoLocation=filters.city?cities.find(city=>city.city===filters.city)?.name??'município selecionado':'Rio Grande do Sul';
  const activeFilterFields=filterFieldsByPage[page];
  const hasActiveWeight=weightTotal>0;
+ const isStudyComplete=Boolean(title.trim()&&hypothesis.trim()&&note.trim()&&recommendation.trim());
  const fields=metrics[page];
  const study=studies.find(s=>s.id===selected);
  const savedWeights=study?.weights??fallbackWeights;
@@ -203,11 +205,22 @@ function App() {
  };
  function save() {
    if(!hasActiveWeight){setMessage('Defina pelo menos um critério com peso maior que 0% antes de salvar o estudo.');return;}
-   const entry:Study={id:crypto.randomUUID(),title:title.trim(),decisionType,hypothesis,note,recommendation,filters:{...filters},weights:{...weights},rows:ranked};
+   if(!isStudyComplete){setMessage('Preencha todos os campos obrigatórios antes de salvar o estudo.');return;}
+   const previous=editingId?studies.find(item=>item.id===editingId):undefined;
+   const entry:Study={id:editingId??crypto.randomUUID(),title:title.trim(),decisionType,hypothesis,note,recommendation,filters:previous?.filters??{...filters},weights:previous?.weights??{...weights},rows:previous?.rows??ranked};
    try {
-     const next=[entry,...studies]; localStorage.setItem(storageKey,JSON.stringify(next));
-     setStudies(next);setSelected(entry.id);setTitle('');setHypothesis('');setNote('');setRecommendation('');setMessage('Estudo salvo neste navegador.');
+     const next=editingId?studies.map(item=>item.id===entry.id?entry:item):[entry,...studies]; localStorage.setItem(storageKey,JSON.stringify(next));
+     setStudies(next);setSelected(entry.id);setEditingId(null);setTitle('');setHypothesis('');setNote('');setRecommendation('');setMessage(editingId?'Estudo atualizado neste navegador.':'Estudo salvo neste navegador.');
    } catch {setMessage('O navegador não conseguiu salvar o estudo.');}
+ }
+ function editStudy(item:Study) {
+   setSelected(item.id); setEditingId(item.id); setTitle(item.title); setDecisionType(item.decisionType); setHypothesis(item.hypothesis); setNote(item.note); setRecommendation(item.recommendation); setMessage('Edite os campos e selecione “Atualizar estudo” para confirmar.');
+ }
+ function deleteStudy() {
+   if(!study) return;
+   if(!window.confirm(`Excluir o estudo “${study.title}”? Esta ação remove o registro deste navegador.`)) return;
+   try { const next=studies.filter(item=>item.id!==study.id); localStorage.setItem(storageKey,JSON.stringify(next)); setStudies(next); setSelected(null); setEditingId(null); setMessage('Estudo excluído deste navegador.'); }
+   catch {setMessage('O navegador não conseguiu excluir o estudo.');}
  }
  const chartField = fields[0];
  const chart = page==='Visão geral'
@@ -271,14 +284,14 @@ function App() {
      <MapPanel rows={latest} shapes={mapShapes} selectedCity={filters.city} select={city=>setFilters({...filters,city})}/></>}
    {page==='Catálogo'&&<><section className="panel"><h2>Origem e granularidade</h2><p>Versão sintética 2020–2025. Educação é inspirada no INEP, demografia no IBGE, estoque formal na RAIS e movimentações no Novo CAGED. Demografia tem uma linha por município e ano. As demais tabelas fato incluem área. Códigos e posições municipais são referências geográficas.</p><p>Saldo = admissões − desligamentos. Remuneração é ponderada pelos vínculos. Estoques se referem ao ano selecionado. Renda mensal representa o perfil de cada município. As regras do score estão em Oportunidades.</p></section>
      {catalog.map(c=><section className="panel" key={c.name}><h2>{c.name}</h2><p>{c.rows} registros · {c.columns.join(', ')}</p></section>)}</>}
-   {page==='Meus estudos'&&<><section className="panel no-print study-form"><p className="section-kicker">DECISÃO RASTREÁVEL</p><h2>Registrar análise</h2><p>Documente o recorte, a hipótese, os critérios e a recomendação. O estudo permanece neste navegador.</p><label>Tipo de decisão<select value={decisionType} onChange={e=>setDecisionType(e.target.value as DecisionType)}>{(['Abertura de curso','Expansão territorial','Manutenção de portfólio','Atualização de curso'] as DecisionType[]).map(t=><option key={t}>{t}</option>)}</select></label><label>Título do estudo<input placeholder="Ex.: Potencial de Tecnologia em Caxias do Sul" value={title} onChange={e=>setTitle(e.target.value)}/></label>
-     <label>Hipótese a validar<input placeholder="Ex.: Há potencial para expandir a oferta de Tecnologia no município" value={hypothesis} onChange={e=>setHypothesis(e.target.value)}/></label>
-     <label>Evidências e ressalvas<textarea placeholder="Quais sinais sustentam a análise? Há limitações de período, fonte ou comparabilidade?" value={note} onChange={e=>setNote(e.target.value)}/></label>
-     <label>Recomendação para avaliação<input placeholder="Ex.: Validar demanda com dados internos antes de propor expansão" value={recommendation} onChange={e=>setRecommendation(e.target.value)}/></label>
-     {!hasActiveWeight&&<p className="validation-message" role="alert">O estudo não pode ser salvo porque os três critérios de Oportunidades estão em 0%. Retorne ao simulador e ative pelo menos um peso.</p>}<div className="study-actions"><button className="secondary-action" type="button" disabled={!leading} onClick={()=>leading&&setRecommendation(`Priorizar a validação da hipótese em ${leading.name}, que lidera o cenário atual com score ${format(leading.score)}. Antes de decidir, confirmar demanda interna, concorrência e viabilidade pedagógica.`)}>Sugerir próximo passo</button><button className="action" disabled={!title.trim()||!hypothesis.trim()||!latest.length||!hasActiveWeight} onClick={save}>Salvar recorte atual</button></div> <span role="status">{message}</span>
-     <label>Estudos salvos<select value={selected??''} onChange={e=>setSelected(e.target.value||null)}><option value="">Selecione</option>{studies.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label></section>
+   {page==='Meus estudos'&&<><section className="panel no-print study-form"><p className="section-kicker">DECISÃO RASTREÁVEL</p><h2>{editingId?'Editar análise':'Registrar análise'}</h2><p>Documente o recorte, a hipótese, os critérios e a recomendação. O estudo permanece neste navegador.</p><p className="required-note">Campos com <b>*</b> são obrigatórios.</p><label>Tipo de decisão *<select required value={decisionType} onChange={e=>setDecisionType(e.target.value as DecisionType)}>{(['Abertura de curso','Expansão territorial','Manutenção de portfólio','Atualização de curso'] as DecisionType[]).map(t=><option key={t}>{t}</option>)}</select></label><label>Título do estudo *<input required placeholder="Ex.: Potencial de Tecnologia em Caxias do Sul" value={title} onChange={e=>setTitle(e.target.value)}/></label>
+     <label>Hipótese a validar *<input required placeholder="Ex.: Há potencial para expandir a oferta de Tecnologia no município" value={hypothesis} onChange={e=>setHypothesis(e.target.value)}/></label>
+     <label>Evidências e ressalvas *<textarea required placeholder="Quais sinais sustentam a análise? Há limitações de período, fonte ou comparabilidade?" value={note} onChange={e=>setNote(e.target.value)}/></label>
+     <label>Recomendação para avaliação *<input required placeholder="Ex.: Validar demanda com dados internos antes de propor expansão" value={recommendation} onChange={e=>setRecommendation(e.target.value)}/></label>
+     {!hasActiveWeight&&<p className="validation-message" role="alert">O estudo não pode ser salvo porque os três critérios de Oportunidades estão em 0%. Retorne ao simulador e ative pelo menos um peso.</p>}<div className="study-actions"><button className="secondary-action" type="button" disabled={!leading} onClick={()=>leading&&setRecommendation(`Priorizar a validação da hipótese em ${leading.name}, que lidera o cenário atual com score ${format(leading.score)}. Antes de decidir, confirmar demanda interna, concorrência e viabilidade pedagógica.`)}>Sugerir próximo passo</button><button className="action" disabled={!isStudyComplete||!latest.length||!hasActiveWeight} onClick={save}>{editingId?'Atualizar estudo':'Salvar recorte atual'}</button></div> <span role="status">{message}</span>
+     <section className="saved-studies"><div><p className="section-kicker">ESTUDOS REGISTRADOS</p><h3>Consultar, editar ou excluir</h3></div><label>Estudo salvo<select value={selected??''} onChange={e=>{setSelected(e.target.value||null);setEditingId(null)}}><option value="">Selecione</option>{studies.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label>{study&&<div className="study-management"><button className="secondary-action" type="button" onClick={()=>editStudy(study)}>Editar registro</button><button className="danger-action" type="button" onClick={deleteStudy}>Excluir estudo</button></div>}</section></section>
      {study&&<article className="panel print-target study-result"><p className="section-kicker">SÍNTESE PARA DECISÃO</p><h2>{study.title}</h2><p><b>{study.decisionType??'Estudo exploratório'}</b> · Dados sintéticos · {study.filters.year} · {areas.find(a=>a.area===study.filters.area)?.label??'Todas as áreas'}</p><h3>Hipótese</h3><p>{study.hypothesis??'Não informada.'}</p><h3>Critérios simulados</h3><p>Público jovem: {savedWeights.audience}% · Contratação: {savedWeights.hiring}% · Oferta baixa: {savedWeights.supply}%.</p><h3>Evidências e ressalvas</h3><p className="whitespace-pre-wrap">{study.note||'Não informadas.'}</p><h3>Recomendação</h3><p className="recommendation">{study.recommendation||'A recomendação ainda deve ser registrada pelo analista.'}</p>
-       <div className="buttons no-print"><button className="action" onClick={()=>exportStudy(study)}>Exportar CSV</button><button className="action" onClick={()=>window.print()}>Imprimir / PDF</button></div><Table rows={study.rows} fields={fields}/></article>}</>}
+       <div className="buttons no-print"><button className="secondary-action" onClick={()=>editStudy(study)}>Editar registro</button><button className="danger-action" onClick={deleteStudy}>Excluir estudo</button><button className="action" onClick={()=>exportStudy(study)}>Exportar CSV</button><button className="action" onClick={()=>window.print()}>Imprimir / PDF</button></div><Table rows={study.rows} fields={fields}/></article>}</>}
    {!error&&!latest.length&&!['Catálogo','Cursos & IES','Leitura assistida'].includes(page)&&<p role="status">{result.key===key?'Sem dados no recorte.':'Carregando os dados analíticos…'}</p>}
    {display.length>0&&!['Catálogo','Meus estudos','Cursos & IES','Leitura assistida','Oportunidades','Mercado de trabalho'].includes(page)&&<>
      {page!=='Comparador'&&<section className="panel chart-panel"><div className="chart-heading"><div><p className="section-kicker">SINAL TEMPORAL</p><h2>{page==='Visão geral'?'Matrículas e saldo formal ao longo do tempo':labels[chartField]}</h2></div><p>{page==='Visão geral'?'A leitura conjunta evita tratar matrícula ou empregabilidade como evidência isolada.':'Compare os municípios no mesmo recorte antes de concluir.'}</p></div>
